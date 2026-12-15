@@ -863,7 +863,8 @@ QString VmixApi::run(const QString &fnIn, const QMap<QString, QString> &P)
 			if (f.endsWith("tooutput") && air)
 				air->takeIn(2);
 		} else if (f == "replayplayevents" || f == "replayplayeventstooutput") {
-			engine().playEventsConfigured(list, replayDockSelectedEvent());
+			if (!engine().playEventsConfigured(list, replayDockSelectedEvent()))
+				return "nenhum evento disponível para reprodução";
 			if (f.endsWith("tooutput") && air)
 				air->takeIn(2);
 		} else if (f == "replaystopevents") {
