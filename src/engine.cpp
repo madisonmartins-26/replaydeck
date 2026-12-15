@@ -930,12 +930,14 @@ bool Engine::recordingStats(uint64_t &bytes, double &seconds)
 	return true;
 }
 
-void Engine::playEventsConfigured(int list, int64_t selectedId)
+bool Engine::playEventsConfigured(int list, int64_t selectedId)
 {
 	std::lock_guard<std::recursive_mutex> lk(mtx);
 	if (list < 0 || list >= MAX_EVENT_LISTS || lists[list].empty())
-		return;
+		return false;
 	switch (cfg.playEventsMode) {
+	case 3:
+		return playHighlights(list);
 	case 1:
 		playEvents(list, selectedId);
 		break;
@@ -946,6 +948,39 @@ void Engine::playEventsConfigured(int list, int64_t selectedId)
 		playEvents(list, 0);
 		break;
 	}
+	return true;
+}
+
+bool Engine::playHighlights(int list)
+{
+	std::lock_guard<std::recursive_mutex> lk(mtx);
+	if (list < 0 || list >= MAX_EVENT_LISTS) return false;
+	std::vector<PlayRange> ranges;
+	for (const auto &ev : lists[list]) {
+		if (!ev.highlight) continue;
+		for (auto &r : rangesFor(ev, true)) ranges.push_back(r);
+	}
+	if (ranges.empty()) return false;
+	forSelected([&ranges](PlaybackChannel &c) { c.playList(ranges, true); });
+	return true;
+}
+
+void Engine::setHighlight(int list, int64_t id, bool on)
+{
+	std::lock_guard<std::recursive_mutex> lk(mtx);
+	auto *ev = findEvent(list, id);
+	if (!ev) return;
+	ev->highlight = on;
+	saveEvents();
+}
+
+void Engine::setAllHighlights(int list, bool on)
+{
+	std::lock_guard<std::recursive_mutex> lk(mtx);
+	if (list < 0 || list >= MAX_EVENT_LISTS) return;
+	for (auto &ev : lists[list]) ev.highlight = on;
+	evVersion++;
+	saveEvents();
 }
 
 void Engine::cueEvent(int list, int64_t id)
@@ -1156,6 +1191,7 @@ void Engine::saveEvents()
 		obs_data_set_int(o, "in", e.in);
 		obs_data_set_int(o, "out", e.out);
 		obs_data_set_int(o, "angle_mask", e.angleMask);
+		obs_data_set_bool(o, "highlight", e.highlight);
 		obs_data_set_int(o, "speed_pct", e.speedPct);
 		obs_data_set_string(o, "session_dir", e.sessionDir.c_str());
 		for (int c = 0; c < MAX_CAMERAS; c++) {
@@ -1192,6 +1228,7 @@ void Engine::loadEvents()
 		e.in = obs_data_get_int(o, "in");
 		e.out = obs_data_get_int(o, "out");
 		e.angleMask = (uint32_t)obs_data_get_int(o, "angle_mask");
+		e.highlight = obs_data_get_bool(o, "highlight");
 		e.speedPct = (int)obs_data_get_int(o, "speed_pct");
 		e.sessionDir = obs_data_get_string(o, "session_dir");
 		for (int c = 0; c < MAX_CAMERAS; c++) {
