@@ -474,8 +474,8 @@ void AirControl::toggleEvents(qlonglong selectedId)
 	}
 	if (engine().events(engine().activeList()).empty())
 		return;
-	engine().playEventsConfigured(engine().activeList(), (int64_t)selectedId);
-	takeIn(2);
+	if (engine().playEventsConfigured(engine().activeList(), (int64_t)selectedId))
+		takeIn(2);
 }
 
 /* término antecipado: para o replay e faz a saída completa (transição + volta) */
