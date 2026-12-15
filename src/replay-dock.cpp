@@ -1337,6 +1337,7 @@ static bool showConfigDialog(QWidget *parent)
 	peMode->addItem(tl("Lista inteira"), 0);
 	peMode->addItem(tl("A partir do evento selecionado"), 1);
 	peMode->addItem(tl("Só o evento selecionado"), 2);
+	peMode->addItem(QStringLiteral("Melhores momentos (marcados)"), 3);
 	peMode->setCurrentIndex(qMax(0, peMode->findData(cfg.playEventsMode)));
 	fAir->addRow(tl("Play Events toca"), peMode);
 	auto *smooth = new QCheckBox(tl("Câmera lenta suave — mistura os quadros vizinhos (menos \"tremido\" em 25–50%)"), &dlg);
@@ -1586,7 +1587,8 @@ static bool showConfigDialog(QWidget *parent)
 #define COL_DUR 1
 #define COL_SPEED 2
 #define COL_CAM0 3
-#define COL_COUNT (COL_CAM0 + MAX_CAMERAS)
+#define COL_HIGHLIGHT (COL_CAM0 + MAX_CAMERAS)
+#define COL_COUNT (COL_HIGHLIGHT + 1)
 
 static const char *kAccent = "QPushButton:checked, QToolButton:checked { background-color: #1f8a70; color: white; "
 			     "font-weight: bold; }";
@@ -1878,8 +1880,8 @@ ReplayDock::ReplayDock(QWidget *parent) : QWidget(parent)
 		table->setItemDelegateForColumn(COL_CAM0 + c, new CamCellDelegate(table));
 	connect(table, &QTableWidget::itemChanged, this, &ReplayDock::eventItemChanged);
 	/* um clique: o replay vai direto para o evento (tocando ou pausado) */
-	connect(table, &QTableWidget::cellClicked, this, [this](int r, int) {
-		if (!table->item(r, 0))
+	connect(table, &QTableWidget::cellClicked, this, [this](int r, int c) {
+		if (c == COL_HIGHLIGHT || !table->item(r, 0))
 			return;
 		const int64_t id = table->item(r, 0)->data(Qt::UserRole).toLongLong();
 		Engine &e = engine();
@@ -2098,6 +2100,16 @@ ReplayDock::ReplayDock(QWidget *parent) : QWidget(parent)
 		QWidget *blk = wrapBlock("air", group(ctrlW, {lastBtn, eventsBtn, playSelB, delB}, 4), N_("NO AR"));
 		flow->addWidget(blk);
 	}
+	auto *highlightsBar = new QHBoxLayout;
+	highlightsBar->addWidget(ui::button(QStringLiteral("Marcar todos"), QString(), this, "", [] { engine().setAllHighlights(engine().activeList(), true); }));
+	highlightsBar->addWidget(ui::button(QStringLiteral("Desmarcar todos"), QString(), this, "", [] { engine().setAllHighlights(engine().activeList(), false); }));
+	highlightsBar->addWidget(ui::button(QStringLiteral("Play marcados"), QString(), this, "go", [this] {
+		auto *air = AirControl::instance();
+		if (air && air->runKind() == 2) { air->abortRun(); return; }
+		if (engine().playHighlights(engine().activeList())) { if (air) air->takeIn(2); }
+		else QMessageBox::information(this, "ReplayDeck", QStringLiteral("Nenhum replay marcado disponível."));
+	}));
+	root->addLayout(highlightsBar);
 	body = new QWidget(this);
 	root->addWidget(body, 1);
 	ctrlW->installEventFilter(this);
@@ -2651,8 +2663,11 @@ void ReplayDock::applyCameraLayout()
 							   .arg(name.isEmpty() ? QString() : QString(" — ") + name));
 		}
 	}
+	headers << QStringLiteral("Exibir");
 	table->setHorizontalHeaderLabels(headers);
 	table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+	table->horizontalHeader()->setSectionResizeMode(COL_HIGHLIGHT, QHeaderView::ResizeToContents);
+	table->horizontalHeader()->moveSection(table->horizontalHeader()->visualIndex(COL_HIGHLIGHT), 0);
 	table->horizontalHeader()->setSectionResizeMode(COL_EVENT, QHeaderView::ResizeToContents);
 	table->horizontalHeader()->setSectionResizeMode(COL_DUR, QHeaderView::ResizeToContents);
 	table->horizontalHeader()->setSectionResizeMode(COL_SPEED, QHeaderView::ResizeToContents);
@@ -3019,6 +3034,9 @@ void ReplayDock::rebuildEvents()
 			it->setCheckState((ev.angleMask & (1u << c)) ? Qt::Checked : Qt::Unchecked);
 			it->setToolTip(tl("Marque os ângulos deste evento; dê dois cliques para escrever um comentário"));
 		}
+		auto *highlight = put(COL_HIGHLIGHT, QString(), false);
+		highlight->setFlags(highlight->flags() | Qt::ItemIsUserCheckable);
+		highlight->setCheckState(ev.highlight ? Qt::Checked : Qt::Unchecked);
 		if (ev.id == keepId) {
 			table->setCurrentCell(r, 0);
 			kept = true;
@@ -3038,7 +3056,9 @@ void ReplayDock::eventItemChanged(QTableWidgetItem *item)
 	Engine &e = engine();
 	const int64_t id = item->data(Qt::UserRole).toLongLong();
 	const int col = item->column();
-	if (col >= COL_CAM0) {
+	if (col == COL_HIGHLIGHT) {
+		e.setHighlight(e.activeList(), id, item->checkState() == Qt::Checked);
+	} else if (col >= COL_CAM0) {
 		const int cam = col - COL_CAM0;
 		QString text = item->text().trimmed();
 		if (text == "-")
