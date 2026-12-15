@@ -74,6 +74,7 @@ struct ReplayEvent {
 	int64_t id = 0;
 	int64_t in = 0;
 	int64_t out = 0;
+	bool highlight = false;
 	uint32_t angleMask = 0;              /* ângulos marcados (bit 0 = câmera 1) */
 	std::string comments[MAX_CAMERAS];   /* comentário por ângulo */
 	int speedPct = 0;                    /* 0 = usa a velocidade atual */
@@ -164,7 +165,10 @@ public:
 	void playEvents(int list, int64_t fromId);
 	void restartClip();
 	/* Play Events conforme a configuração (selectedId = 0: sem seleção) */
-	void playEventsConfigured(int list, int64_t selectedId);
+	bool playEventsConfigured(int list, int64_t selectedId);
+	bool playHighlights(int list);
+	void setHighlight(int list, int64_t id, bool on);
+	void setAllHighlights(int list, bool on);
 	bool playLastEvent();
 	/* toca todos os ângulos marcados do evento, em sequência */
 	void playEventAllAngles(int list, int64_t id);
